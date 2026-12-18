@@ -1,0 +1,12 @@
+.venv/
+node_modules/
+.env
+.env.*
+.neon
+*.sqlite
+*.sqlite3
+api/uploads/
+api/tests/
+__pycache__/
+.pytest_cache/
+.DS_Store
