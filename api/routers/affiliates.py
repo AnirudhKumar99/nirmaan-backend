@@ -1,16 +1,15 @@
 """Business affiliates and banking details routes scoped per user profile."""
 
-import sqlite3
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from ..database import get_db
+from ..database import DBConnection, get_db
 from ..schemas import AffiliatePayload
 from ..security import get_current_user
 
 router = APIRouter(prefix="/api/affiliates", tags=["affiliates"])
 
 
-def _attach_bank_accounts(conn: sqlite3.Connection, affiliate_rows: list[sqlite3.Row]) -> list[dict]:
+def _attach_bank_accounts(conn: DBConnection, affiliate_rows: list) -> list[dict]:
     if not affiliate_rows:
         return []
     affiliates = {row["id"]: {**dict(row), "bank_accounts": []} for row in affiliate_rows}
@@ -24,7 +23,7 @@ def _attach_bank_accounts(conn: sqlite3.Connection, affiliate_rows: list[sqlite3
     return list(affiliates.values())
 
 
-def _get_affiliate_or_404(conn: sqlite3.Connection, affiliate_id: int, user_id: int) -> dict:
+def _get_affiliate_or_404(conn: DBConnection, affiliate_id: int, user_id: int) -> dict:
     row = conn.execute(
         "SELECT * FROM affiliates WHERE id = ? AND user_id = ?",
         (affiliate_id, user_id),
@@ -35,7 +34,7 @@ def _get_affiliate_or_404(conn: sqlite3.Connection, affiliate_id: int, user_id: 
 
 
 def _replace_bank_accounts(
-    conn: sqlite3.Connection,
+    conn: DBConnection,
     affiliate_id: int,
     bank_accounts: list,
 ) -> None:
@@ -58,7 +57,7 @@ def _replace_bank_accounts(
 @router.get("")
 def list_affiliates(
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> list[dict]:
     rows = conn.execute(
         "SELECT * FROM affiliates WHERE user_id = ? ORDER BY name ASC",
@@ -71,7 +70,7 @@ def list_affiliates(
 def create_affiliate(
     payload: AffiliatePayload,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> dict:
     cursor = conn.execute(
         """
@@ -98,7 +97,7 @@ def update_affiliate(
     affiliate_id: int,
     payload: AffiliatePayload,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> dict:
     user_id = current_user["id"]
     _get_affiliate_or_404(conn, affiliate_id, user_id)
@@ -127,7 +126,7 @@ def update_affiliate(
 def delete_affiliate(
     affiliate_id: int,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> None:
     user_id = current_user["id"]
     _get_affiliate_or_404(conn, affiliate_id, user_id)
@@ -138,7 +137,7 @@ def delete_affiliate(
 def list_affiliate_transactions(
     affiliate_id: int,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> list[dict]:
     user_id = current_user["id"]
     affiliate = _get_affiliate_or_404(conn, affiliate_id, user_id)

@@ -9,7 +9,7 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from api.database import init_db  # noqa: E402
+from api.database import _adapt_sql_for_postgres, init_db  # noqa: E402
 from api.main import app  # noqa: E402
 
 
@@ -271,3 +271,11 @@ def test_affiliates_attachments_and_profile_isolation(client: TestClient) -> Non
 
     del_att = client.delete(f"/api/attachments/{att_id}", headers=alice_headers)
     assert del_att.status_code == 204
+
+
+def test_postgres_sql_adapter_conversion() -> None:
+    assert _adapt_sql_for_postgres("SELECT * FROM users WHERE id = ?") == "SELECT * FROM users WHERE id = %s"
+    assert (
+        _adapt_sql_for_postgres("INSERT INTO projects (user_id, name) VALUES (?, ?)")
+        == "INSERT INTO projects (user_id, name) VALUES (%s, %s) RETURNING id"
+    )

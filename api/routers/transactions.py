@@ -1,16 +1,15 @@
 """Project transaction ledger routes scoped per user profile."""
 
-import sqlite3
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from ..database import get_db
+from ..database import DBConnection, get_db
 from ..schemas import TransactionCreate, TransactionUpdate
 from ..security import get_current_user
 
 router = APIRouter(prefix="/api/projects/{project_id}/transactions", tags=["transactions"])
 
 
-def _ensure_project_exists(conn: sqlite3.Connection, project_id: int, user_id: int) -> None:
+def _ensure_project_exists(conn: DBConnection, project_id: int, user_id: int) -> None:
     row = conn.execute(
         "SELECT id FROM projects WHERE id = ? AND user_id = ?",
         (project_id, user_id),
@@ -20,11 +19,11 @@ def _ensure_project_exists(conn: sqlite3.Connection, project_id: int, user_id: i
 
 
 def _fetch_transaction(
-    conn: sqlite3.Connection,
+    conn: DBConnection,
     project_id: int,
     tx_id: int,
     user_id: int,
-) -> sqlite3.Row:
+) -> dict:
     row = conn.execute(
         "SELECT * FROM transactions WHERE id = ? AND project_id = ? AND user_id = ?",
         (tx_id, project_id, user_id),
@@ -38,7 +37,7 @@ def _fetch_transaction(
 def list_transactions(
     project_id: int,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> list[dict]:
     _ensure_project_exists(conn, project_id, current_user["id"])
     rows = conn.execute(
@@ -59,7 +58,7 @@ def create_transaction(
     project_id: int,
     payload: TransactionCreate,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> dict:
     user_id = current_user["id"]
     _ensure_project_exists(conn, project_id, user_id)
@@ -124,7 +123,7 @@ def update_transaction(
     tx_id: int,
     payload: TransactionUpdate,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> dict:
     user_id = current_user["id"]
     existing = _fetch_transaction(conn, project_id, tx_id, user_id)
@@ -212,7 +211,7 @@ def delete_transaction(
     project_id: int,
     tx_id: int,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> None:
     user_id = current_user["id"]
     existing = _fetch_transaction(conn, project_id, tx_id, user_id)

@@ -5,14 +5,13 @@ import hashlib
 import hmac
 import json
 import os
-import sqlite3
 import time
 from typing import Optional
 
 from fastapi import Depends, Header, HTTPException, Query, status
 
 from .config import SECRET_KEY, TOKEN_TTL_SECONDS
-from .database import get_db
+from .database import DBConnection, get_db
 
 
 def hash_password(password: str) -> str:
@@ -81,7 +80,7 @@ def decode_access_token(token: str) -> dict:
 def get_current_user(
     authorization: Optional[str] = Header(default=None),
     token: Optional[str] = Query(default=None),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> dict:
     raw_token: Optional[str] = None
     if authorization and authorization.lower().startswith("bearer "):

@@ -1,16 +1,15 @@
 """Authentication and user registration routes."""
 
-import sqlite3
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from ..database import get_db
+from ..database import DBConnection, get_db
 from ..schemas import LoginRequest, RegisterRequest
 from ..security import create_access_token, get_current_user, hash_password, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
-def _user_response(row: sqlite3.Row | dict) -> dict:
+def _user_response(row: dict) -> dict:
     return {
         "id": row["id"],
         "username": row["username"],
@@ -19,9 +18,9 @@ def _user_response(row: sqlite3.Row | dict) -> dict:
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, conn: sqlite3.Connection = Depends(get_db)) -> dict:
+def register(payload: RegisterRequest, conn: DBConnection = Depends(get_db)) -> dict:
     existing = conn.execute(
-        "SELECT id FROM users WHERE username = ?",
+        "SELECT id FROM users WHERE LOWER(username) = LOWER(?)",
         (payload.username,),
     ).fetchone()
     if existing is not None:
@@ -45,15 +44,15 @@ def register(payload: RegisterRequest, conn: sqlite3.Connection = Depends(get_db
         "authenticated": True,
         "access_token": token,
         "token_type": "bearer",
-        "user": _user_response(user_row),
+        "user": _user_response(dict(user_row)),
     }
 
 
 @router.post("/login")
-def login(payload: LoginRequest, conn: sqlite3.Connection = Depends(get_db)) -> dict:
+def login(payload: LoginRequest, conn: DBConnection = Depends(get_db)) -> dict:
     username = payload.username.strip()
     user_row = conn.execute(
-        "SELECT id, username, full_name, password_hash FROM users WHERE username = ?",
+        "SELECT id, username, full_name, password_hash FROM users WHERE LOWER(username) = LOWER(?)",
         (username,),
     ).fetchone()
     if user_row is None or not verify_password(payload.password, user_row["password_hash"]):
@@ -66,7 +65,7 @@ def login(payload: LoginRequest, conn: sqlite3.Connection = Depends(get_db)) -> 
         "authenticated": True,
         "access_token": token,
         "token_type": "bearer",
-        "user": _user_response(user_row),
+        "user": _user_response(dict(user_row)),
     }
 
 

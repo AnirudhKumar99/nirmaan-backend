@@ -1,19 +1,17 @@
-"""Project file attachment upload, download, and deletion routes scoped per user profile."""
+"""Project file attachment upload, download, and deletion routes (DB-backed)."""
 
 from pathlib import Path
-import sqlite3
-import uuid
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from ..config import MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_PROJECT, get_upload_dir
-from ..database import get_db
+from ..database import DBConnection, get_db
 from ..security import get_current_user
 
 router = APIRouter(prefix="/api", tags=["attachments"])
 
 
-def _ensure_project_exists(conn: sqlite3.Connection, project_id: int, user_id: int) -> None:
+def _ensure_project_exists(conn: DBConnection, project_id: int, user_id: int) -> None:
     row = conn.execute(
         "SELECT id FROM projects WHERE id = ? AND user_id = ?",
         (project_id, user_id),
@@ -26,7 +24,7 @@ def _ensure_project_exists(conn: sqlite3.Connection, project_id: int, user_id: i
 def list_attachments(
     project_id: int,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> list[dict]:
     user_id = current_user["id"]
     _ensure_project_exists(conn, project_id, user_id)
@@ -47,7 +45,7 @@ async def upload_attachment(
     project_id: int,
     file: UploadFile = File(...),
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> dict:
     user_id = current_user["id"]
     _ensure_project_exists(conn, project_id, user_id)
@@ -64,29 +62,28 @@ async def upload_attachment(
 
     content = await file.read()
     if len(content) > MAX_ATTACHMENT_BYTES:
+        limit_mb = MAX_ATTACHMENT_BYTES // (1024 * 1024)
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="File size exceeds 10MB limit.",
+            detail=f"File size exceeds {limit_mb}MB limit.",
         )
 
     original_name = Path(file.filename or "attachment").name
-    suffix = Path(original_name).suffix
-    stored_name = f"{uuid.uuid4().hex}{suffix}"
-    target_path = get_upload_dir() / stored_name
-    target_path.write_bytes(content)
-
     cursor = conn.execute(
         """
-        INSERT INTO attachments (user_id, project_id, original_filename, stored_filename, content_type, size_bytes)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO attachments (
+            user_id, project_id, original_filename, stored_filename,
+            content_type, size_bytes, file_data
+        )
+        VALUES (?, ?, ?, '', ?, ?, ?)
         """,
         (
             user_id,
             project_id,
             original_name,
-            stored_name,
             file.content_type or "application/octet-stream",
             len(content),
+            content,
         ),
     )
     row = conn.execute(
@@ -100,8 +97,8 @@ async def upload_attachment(
 def download_attachment(
     attachment_id: int,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
-) -> FileResponse:
+    conn: DBConnection = Depends(get_db),
+) -> Response:
     row = conn.execute(
         "SELECT * FROM attachments WHERE id = ? AND user_id = ?",
         (attachment_id, current_user["id"]),
@@ -109,22 +106,32 @@ def download_attachment(
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found.")
 
-    file_path = get_upload_dir() / row["stored_filename"]
-    if not file_path.exists():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment file missing.")
+    media_type = row["content_type"] or "application/octet-stream"
+    if row["file_data"] is not None:
+        filename = row["original_filename"].replace('"', "")
+        return Response(
+            content=bytes(row["file_data"]),
+            media_type=media_type,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
-    return FileResponse(
-        path=file_path,
-        filename=row["original_filename"],
-        media_type=row["content_type"] or "application/octet-stream",
-    )
+    if row["stored_filename"]:
+        file_path = get_upload_dir() / row["stored_filename"]
+        if file_path.exists():
+            return FileResponse(
+                path=file_path,
+                filename=row["original_filename"],
+                media_type=media_type,
+            )
+
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment file missing.")
 
 
 @router.delete("/attachments/{attachment_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_attachment(
     attachment_id: int,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> None:
     row = conn.execute(
         "SELECT * FROM attachments WHERE id = ? AND user_id = ?",
@@ -133,7 +140,8 @@ def delete_attachment(
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found.")
 
-    file_path = get_upload_dir() / row["stored_filename"]
-    if file_path.exists():
-        file_path.unlink()
+    if row["stored_filename"]:
+        file_path = get_upload_dir() / row["stored_filename"]
+        if file_path.exists():
+            file_path.unlink()
     conn.execute("DELETE FROM attachments WHERE id = ? AND user_id = ?", (attachment_id, current_user["id"]))

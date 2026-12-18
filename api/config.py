@@ -9,6 +9,17 @@ _default_db = API_DIR / "nirmaan.sqlite"
 _default_uploads = API_DIR / "uploads"
 
 
+def get_database_url() -> str:
+    url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or ""
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    return url.strip()
+
+
+def is_postgres() -> bool:
+    return bool(get_database_url())
+
+
 def get_db_path() -> Path:
     env_path = os.environ.get("NIRMAAN_DB_PATH")
     if env_path:
@@ -31,7 +42,8 @@ def get_upload_dir() -> Path:
 
 
 MAX_ATTACHMENTS_PER_PROJECT = 5
-MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024  # 10 MB
+# Vercel serverless request payloads cap at ~4.5MB; locally allow 10MB.
+MAX_ATTACHMENT_BYTES = (4 * 1024 * 1024) if os.environ.get("VERCEL") else (10 * 1024 * 1024)
 
 AUTH_USERNAME = os.environ.get("NIRMAAN_USERNAME", "user")
 AUTH_PASSWORD = os.environ.get("NIRMAAN_PASSWORD", "password")

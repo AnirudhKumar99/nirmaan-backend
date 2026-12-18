@@ -1,10 +1,9 @@
 """Project and portfolio statistics routes scoped per user profile."""
 
-import sqlite3
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from ..config import get_upload_dir
-from ..database import get_db
+from ..database import DBConnection, get_db
 from ..schemas import ProjectCreate, ProjectUpdate, StageUpdate
 from ..security import get_current_user
 
@@ -26,7 +25,7 @@ LEFT JOIN transactions t ON t.project_id = p.id AND t.user_id = p.user_id
 """
 
 
-def _fetch_project_or_404(conn: sqlite3.Connection, project_id: int, user_id: int) -> dict:
+def _fetch_project_or_404(conn: DBConnection, project_id: int, user_id: int) -> dict:
     row = conn.execute(
         f"{PROJECT_WITH_TOTALS_SQL} WHERE p.id = ? AND p.user_id = ? GROUP BY p.id",
         (project_id, user_id),
@@ -39,7 +38,7 @@ def _fetch_project_or_404(conn: sqlite3.Connection, project_id: int, user_id: in
 @router.get("/stats")
 def get_portfolio_stats(
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> dict:
     row = conn.execute(
         """
@@ -69,7 +68,7 @@ def get_portfolio_stats(
 @router.get("/projects")
 def list_projects(
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> list[dict]:
     rows = conn.execute(
         f"{PROJECT_WITH_TOTALS_SQL} WHERE p.user_id = ? GROUP BY p.id ORDER BY p.id DESC",
@@ -82,7 +81,7 @@ def list_projects(
 def create_project(
     payload: ProjectCreate,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> dict:
     cursor = conn.execute(
         """
@@ -110,7 +109,7 @@ def create_project(
 def get_project(
     project_id: int,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> dict:
     return _fetch_project_or_404(conn, project_id, current_user["id"])
 
@@ -120,7 +119,7 @@ def update_project(
     project_id: int,
     payload: ProjectUpdate,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> dict:
     _fetch_project_or_404(conn, project_id, current_user["id"])
     conn.execute(
@@ -151,7 +150,7 @@ def update_project_stage(
     project_id: int,
     payload: StageUpdate,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> dict:
     _fetch_project_or_404(conn, project_id, current_user["id"])
     conn.execute(
@@ -165,16 +164,16 @@ def update_project_stage(
 def delete_project(
     project_id: int,
     current_user: dict = Depends(get_current_user),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: DBConnection = Depends(get_db),
 ) -> None:
     _fetch_project_or_404(conn, project_id, current_user["id"])
     attachments = conn.execute(
         "SELECT stored_filename FROM attachments WHERE project_id = ? AND user_id = ?",
         (project_id, current_user["id"]),
     ).fetchall()
-    upload_dir = get_upload_dir()
     for att in attachments:
-        file_path = upload_dir / att["stored_filename"]
-        if file_path.exists():
-            file_path.unlink()
+        if att["stored_filename"]:
+            file_path = get_upload_dir() / att["stored_filename"]
+            if file_path.exists():
+                file_path.unlink()
     conn.execute("DELETE FROM projects WHERE id = ? AND user_id = ?", (project_id, current_user["id"]))
