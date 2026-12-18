@@ -17,6 +17,9 @@ from api.main import app  # noqa: E402
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     db_file = tmp_path / "test_nirmaan.sqlite"
     upload_dir = tmp_path / "uploads"
+    monkeypatch.setenv("NIRMAAN_DISABLE_DOTENV", "1")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("POSTGRES_URL", raising=False)
     monkeypatch.setenv("NIRMAAN_DB_PATH", str(db_file))
     monkeypatch.setenv("NIRMAAN_UPLOAD_DIR", str(upload_dir))
     init_db()

@@ -9,3 +9,5 @@ api/uploads/
 .env
 .env.*
 .vercel/
+.neon
+node_modules/

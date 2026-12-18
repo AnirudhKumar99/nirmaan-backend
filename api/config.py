@@ -2,8 +2,14 @@
 
 import os
 from pathlib import Path
+from dotenv import load_dotenv
 
 API_DIR = Path(__file__).resolve().parent
+BACKEND_ROOT = API_DIR.parent
+
+if os.environ.get("NIRMAAN_DISABLE_DOTENV") != "1":
+    load_dotenv(BACKEND_ROOT / ".env.local", override=False)
+    load_dotenv(BACKEND_ROOT / ".env", override=False)
 
 _default_db = API_DIR / "nirmaan.sqlite"
 _default_uploads = API_DIR / "uploads"
