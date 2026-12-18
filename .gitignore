@@ -11,3 +11,5 @@ api/uploads/
 .vercel/
 .neon
 node_modules/
+.vercel
+.env*
